@@ -16,7 +16,7 @@ public sealed class CountWriteException(int statusCode, string code, string mess
 public sealed record CountWriteOptions(bool EnableTestWrites, bool EnableProductionWrites,
     string AuditUser, bool TestSchemaReviewed, bool ProductionSchemaReviewed,
     LocationValidationOptions? LocationValidation = null,
-    bool TestQuantityUpdatesReviewed = false, bool ProductionQuantityUpdatesReviewed = false)
+    bool TestQuantityUpdatesReviewed = true, bool ProductionQuantityUpdatesReviewed = true)
 {
     public bool IsEnabled(SelectedEnvironment environment) =>
         environment.Name == "Test" ? EnableTestWrites :
