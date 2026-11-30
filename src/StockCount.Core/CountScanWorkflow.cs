@@ -296,8 +296,9 @@ public sealed class CountScanWorkflow(
                     return new CountScanFeedback("Submitted", IsUpdate ? "更新成功！" : "提交成功！", SuccessToastDurationMs);
                 }
                 if (confirmed is false)
-                    return new CountScanFeedback("Unknown",
-                        "未找到已提交记录。请保留原 UUID，使用“重试原提交”继续。");
+                    return new CountScanFeedback("Unknown", IsUpdate
+                        ? "数量更新没有独立历史回执。请保留原请求，重试原版本；若版本已变化，请重新扫码核对当前数量。"
+                        : "未找到已提交记录。请保留原 UUID，使用“重试原提交”继续。");
                 return new CountScanFeedback("Unknown", "服务器暂时无法确认提交结果。");
             }
             catch
