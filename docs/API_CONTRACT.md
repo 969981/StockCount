@@ -226,3 +226,6 @@ up: "[[docs/development/00-研发规范地图]]"
 ## 2026-11-27 数量更新扩展（取代旧的全局重复拒绝 UI 规则）
 
 POST /labels/resolve 可选 locationCode，返回 decision.mode / existing / message；无此字段保持旧行为。旧 POST /inventory-counts/{countNumber}/items 仍只新增。PATCH /api/v1/inventory-counts/{countNumber}/items/{detailId}，同环境头、Idempotency-Key UUID，请求 rawQrCode、boxNumber、countedLocation、countedQtyStu、expectedVersion（64位十六进制快照）。成功200，原回执重放200；Operation=Update，LocationCode=原库位。409 UPDATE_RECORD_CONFLICT / UPDATE_VERSION_CONFLICT、403 UPDATE_DISABLED、503 UPDATE_LEDGER_MISSING 或 SUBMISSION_OUTCOME_UNKNOWN。后者不能更换 UUID。GET /submissions 优先持久回执；history 可返回 updatedAt、lastCorrectionOldQuantity、lastCorrectionNewQuantity、lastCorrectionAtUtc。详见 [[docs/pda/PDA 同库位数量更新与库位冲突]]。
+
+
+2026-11-30：TestQuantityUpdatesReviewed / ProductionQuantityUpdatesReviewed 默认 true，显式 false 仍有效；现有帐套写入授权及结构审核不变。已授权帐套必须先部署并审核操作流水表，否则新增、更新及提交结果查询按既有保护拒绝。跨单/跨库位仍拒绝更新。
