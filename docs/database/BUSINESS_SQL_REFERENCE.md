@@ -292,4 +292,4 @@ WHERE ROWID=CONVERT(numeric(38,0),@DetailId) AND CUNNUM_0=@Count
   AND QTYSTU_0=@QuantityStu AND QTYPCU_0=@QuantityPcu AND PCUSTUCOE_0=1;
 ```
 
-同事务核验修改行及不可变字段，INSERT StockCountOperationReceipt（原请求/更新回执）；GET 恢复优先该表。迁移仅提供 XTEST 审批脚本，未执行；UPDTICK_0+1 必须由 DBA 独立确认。旧只读诊断脚本不执行 UPDATE。详见 [[docs/pda/PDA 同库位数量更新与库位冲突]]。
+同事务核验修改行及不可变字段，不新增辅助表；新增恢复仍按原生 AUUID 查询当前明细，更新断网按旧版本重试或重新扫码核对；UPDTICK_0+1 必须由 DBA 独立确认。旧只读诊断脚本不执行 UPDATE。详见 [[docs/pda/PDA 同库位数量更新与库位冲突]]。

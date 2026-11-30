@@ -165,12 +165,8 @@ public sealed class SqlInventoryReadRepository(string connectionString,
         if (upper is null)
             return new CountHistoryPage(environment.Name, Array.Empty<CountItemDto>(), null,
                 summary?.TotalCount, summary?.FilteredCount);
-        var withReceipts = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT CASE WHEN OBJECT_ID(@Name,N'U') IS NULL THEN 0 ELSE 1 END;",
-            new { Name=EnvironmentSelector.TablePrefix(environment)+".[StockCountOperationReceipt]" },
-            cancellationToken:cancellationToken)) == 1;
         var rows = (await connection.QueryAsync<CountItemRow>(new CommandDefinition(
-            HistoryReadQuery.Page(environment, cursor is not null, withReceipts),
+            HistoryReadQuery.Page(environment, cursor is not null),
             new { query.CountNumber, query.BoxSearch, query.Location, UpperRowId = upper,
                 BeforeRowId = cursor?.BeforeRowId, Take = size + 1 },
             cancellationToken: cancellationToken))).ToArray();
@@ -178,8 +174,7 @@ public sealed class SqlInventoryReadRepository(string connectionString,
             x.DetailId,x.CountNumber,x.BoxNumber,x.LocationCode,x.ItemCode,x.LotNumber,
             x.PackageUnit,x.QuantityPcu,x.QuantityStu,x.CreatedAt)
         {
-            UpdatedAt=x.UpdatedAt, LastCorrectionOldQuantity=x.LastCorrectionOldQuantity,
-            LastCorrectionNewQuantity=x.LastCorrectionNewQuantity, LastCorrectionAtUtc=x.LastCorrectionAtUtc
+            UpdatedAt=x.UpdatedAt
         }).ToArray();
         var next = rows.Length > size
             ? new HistoryCursor(upper, items[^1].DetailId).Encode(query) : null;

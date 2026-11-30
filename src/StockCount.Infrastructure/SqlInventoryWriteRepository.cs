@@ -1,5 +1,4 @@
 using System.Data;
-using System.Globalization;
 using Dapper;
 using Microsoft.Data.SqlClient;
 using StockCount.Contracts;
@@ -16,7 +15,7 @@ public sealed class CountWriteException(int statusCode, string code, string mess
 public sealed record CountWriteOptions(bool EnableTestWrites, bool EnableProductionWrites,
     string AuditUser, bool TestSchemaReviewed, bool ProductionSchemaReviewed,
     LocationValidationOptions? LocationValidation = null,
-    bool TestQuantityUpdatesReviewed = false, bool ProductionQuantityUpdatesReviewed = false)
+    bool TestQuantityUpdatesReviewed = true, bool ProductionQuantityUpdatesReviewed = true)
 {
     public bool IsEnabled(SelectedEnvironment environment) =>
         environment.Name == "Test" ? EnableTestWrites :
@@ -72,11 +71,7 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
 
         var schema = EnvironmentSelector.TablePrefix(environment);
         await using var connection = await OpenAsync(ct);
-        // Read ledger and native UUID under one isolation boundary; a concurrent
-        // correction cannot move the receipt between the two queries.
         await using var tx = (SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable,ct);
-        if (options.IsCorrectionEnabled(environment) && !await HasLedgerAsync(connection,tx,schema,ct))
-            throw new CountWriteException(503,"SUBMISSION_LOOKUP_UNAVAILABLE","更新流水不可用，无法确认原请求。");
         var row = await FindRequestAsync(connection, tx, schema, countNumber, requestId, ct);
         await tx.CommitAsync(ct);
         return row is null ? null : ToResult(row, environment.Name, countNumber, requestId, false);
@@ -144,8 +139,6 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
 
             // Recover only rows created by this app with the same native UUID.
             stage = "查询 XCOUTD 原请求记录";
-            if (options.IsCorrectionEnabled(environment) && !await HasLedgerAsync(connection,transaction,schema,ct))
-                throw new CountWriteException(503,"UPDATE_LEDGER_MISSING","已启用更新但流水表不可用，暂停写入。");
             var existing = await FindRequestAsync(connection, transaction, schema, countNumber, requestId, ct);
             if (existing is not null)
             {
@@ -279,18 +272,6 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
             if (string.IsNullOrWhiteSpace(detailId))
                 throw new CountWriteException(503, "ERP_WRITE_FAILED", "XCOUTD 未返回新建 ROWID。");
 
-            // New inserts also receive an immutable receipt when the migration is deployed.
-            // Legacy deployments without the ledger retain the native UUID behavior.
-            if (await HasLedgerAsync(connection,transaction,schema,ct))
-                await connection.ExecuteAsync(new CommandDefinition($"""
-                    INSERT INTO {schema}.[StockCountOperationReceipt]
-                        (CountNumber,RequestId,Operation,PayloadHash,DetailId,BoxNumber,LocationCode,StockUnit,
-                         OldQtyStu,OldQtyPcu,SavedQtyStu,SavedQtyPcu,AuditUser)
-                    VALUES (@Count,@RequestId,N'Insert',NULL,@DetailId,@BoxNumber,@Location,@StockUnit,
-                        NULL,NULL,@Qty,@Qty,@Audit);
-                    """,new { Count=countNumber,RequestId=requestId,DetailId=detailId,label.BoxNumber,
-                        Location=request.CountedLocation,StockUnit=units.PackageUnit,Qty=qty,Audit=options.AuditUser },
-                    transaction,cancellationToken:ct));
             stage = "提交 SQL 事务";
             await transaction.CommitAsync(ct);
             return new SaveCountItemResult(environment.Name,countNumber,label.BoxNumber,
@@ -332,8 +313,6 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
     private static async Task<SubmissionRow?> FindRequestAsync(SqlConnection connection,
         SqlTransaction? transaction, string schema, string countNumber, Guid requestId, CancellationToken ct)
     {
-        var receipt = await FindReceiptAsync(connection, transaction, schema, countNumber, requestId, ct);
-        if (receipt is not null) return receipt;
         var hint = transaction is null ? "" : " WITH (UPDLOCK,HOLDLOCK)";
         var sql = $"""
             SELECT TOP (2) D.BOXNUM_0 AS BoxNumber,D.LOC_0 AS LocationCode,
@@ -382,33 +361,12 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
     private sealed class SubmissionRow
     {
         public string Operation { get; set; } = "Insert";
-        public string? PayloadHash { get; set; }
         public string BoxNumber { get; set; } = "";
         public string LocationCode { get; set; } = "";
         public string DetailId { get; set; } = "";
         public string StockUnit { get; set; } = "";
         public decimal SavedQtyStu { get; set; }
         public decimal SavedQtyPcu { get; set; }
-    }
-
-    // The ledger is optional for legacy inserts, mandatory for corrections.
-    // Its immutable receipts survive subsequent changes to XCOUTD quantities.
-    private static async Task<bool> HasLedgerAsync(SqlConnection db, SqlTransaction? tx, string schema, CancellationToken ct) =>
-        await db.ExecuteScalarAsync<int>(new CommandDefinition(
-            "SELECT CASE WHEN OBJECT_ID(@Name,N'U') IS NULL THEN 0 ELSE 1 END;",
-            new { Name = schema + ".[StockCountOperationReceipt]" }, tx, cancellationToken:ct)) == 1;
-
-    private static async Task<SubmissionRow?> FindReceiptAsync(SqlConnection db, SqlTransaction? tx,
-        string schema, string count, Guid requestId, CancellationToken ct)
-    {
-        if (!await HasLedgerAsync(db, tx, schema, ct)) return null;
-        var hint = tx is null ? "" : " WITH (UPDLOCK,HOLDLOCK)";
-        return await db.QuerySingleOrDefaultAsync<SubmissionRow>(new CommandDefinition($"""
-            SELECT BoxNumber, LocationCode, DetailId, StockUnit,
-                   SavedQtyStu, SavedQtyPcu, Operation, PayloadHash
-            FROM {schema}.[StockCountOperationReceipt]{hint}
-            WHERE CountNumber=@Count AND RequestId=@RequestId;
-            """, new { Count=count, RequestId=requestId }, tx, cancellationToken:ct));
     }
 
     private sealed class CorrectionRow
@@ -493,7 +451,7 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
         await using var db = await OpenAsync(ct);
         var rows = await FindBoxRowsAsync(db,null,schema,box,ct);
         return Decide(rows,countNumber,location,box,item,lot,unit,
-            options.IsCorrectionEnabled(environment) && await HasLedgerAsync(db,null,schema,ct));
+            options.IsCorrectionEnabled(environment));
     }
 
     public async Task<SaveCountItemResult> UpdateQuantityAsync(SelectedEnvironment environment,
@@ -511,12 +469,6 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
             throw new CountWriteException(503,"AUDIT_USER_NOT_CONFIGURED","请配置专用 X3 审计用户编码。");
 
         var schema = EnvironmentSelector.TablePrefix(environment);
-        var fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
-                environment.Name,countNumber,detailId,request.RawQrCode,request.BoxNumber,
-                request.CountedLocation, Quantity = qty.ToString("0.############################",CultureInfo.InvariantCulture),
-                request.ExpectedVersion
-            })));
         await using var db = await OpenAsync(ct);
         await using var tx = (SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try
@@ -528,17 +480,6 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
                 SELECT @r;
                 """, new { Resource=BoxDuplicateQuery.LockResource(environment,request.BoxNumber) },tx,cancellationToken:ct));
             if (locked < 0) throw new CountWriteException(409,"COUNT_BUSY","箱码正在被其他设备处理，请保留原请求重试。");
-            if (!await HasLedgerAsync(db,tx,schema,ct))
-                throw new CountWriteException(503,"UPDATE_LEDGER_MISSING","尚未部署并核验数量更新操作流水表。");
-            var previous = await FindRequestAsync(db,tx,schema,countNumber,requestId,ct);
-            if (previous is not null)
-            {
-                if (previous.Operation != "Update" || previous.PayloadHash != fingerprint)
-                    throw new CountWriteException(409,"IDEMPOTENCY_PAYLOAD_MISMATCH","原请求标识对应不同操作或数据。");
-                await tx.CommitAsync(ct);
-                return ToResult(previous,environment.Name,countNumber,requestId,true);
-            }
-
             var header = await db.QuerySingleOrDefaultAsync<HeaderRow>(new CommandDefinition($"""
                 SELECT STOFCY_0 AS SiteCode,WRH_0 AS WarehouseCode
                 FROM {schema}.[XCOUTH] WITH (UPDLOCK,HOLDLOCK) WHERE CUNNUM_0=@Count;
@@ -569,25 +510,8 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
                 throw new CountWriteException(409,"UPDATE_RECORD_CONFLICT",decision.Message ?? "原明细已变化，请重新扫码。");
             var row = rows[0];
             if (row.Version != request.ExpectedVersion)
-                throw new CountWriteException(409,"UPDATE_VERSION_CONFLICT","其他设备已修改该箱，请重新扫码后输入数量。");
+                throw new CountWriteException(409,"UPDATE_VERSION_CONFLICT","原记录版本已变化（可能是本次或其他设备更新），请重新扫码核对当前数量；本次请求不会再次写入。");
 
-            // Archive the native StockCount insertion receipt before the first mutation.
-            // Legacy UUIDs not created by StockCount are not adopted as request IDs.
-            if (row.PdaId == "StockCount" && row.NativeUuid != Guid.Empty)
-            {
-                var original = await FindRequestAsync(db,tx,schema,countNumber,row.NativeUuid,ct);
-                if (original is null || original.Operation != "Insert" || original.DetailId != row.DetailId)
-                    throw new CountWriteException(409,"UPDATE_RECORD_CONFLICT","原提交标识有歧义，禁止更新。");
-                if (await FindReceiptAsync(db,tx,schema,countNumber,row.NativeUuid,ct) is null)
-                    await db.ExecuteAsync(new CommandDefinition($"""
-                        INSERT INTO {schema}.[StockCountOperationReceipt]
-                            (CountNumber,RequestId,Operation,PayloadHash,DetailId,BoxNumber,LocationCode,StockUnit,
-                             OldQtyStu,OldQtyPcu,SavedQtyStu,SavedQtyPcu,AuditUser)
-                        VALUES (@Count,@Id,N'Insert',NULL,@DetailId,@BoxNumber,@LocationCode,@StockUnit,
-                             NULL,NULL,@QuantityStu,@QuantityPcu,@Audit);
-                        """,new { Count=countNumber,Id=row.NativeUuid,row.DetailId,row.BoxNumber,row.LocationCode,
-                            row.StockUnit,row.QuantityStu,row.QuantityPcu,Audit=row.CreatedBy },tx,cancellationToken:ct));
-            }
             // Explicitly approved X3 tick increment. Original ROWID/AUUID, location, pallet and creation fields untouched.
             var updated = await db.ExecuteAsync(new CommandDefinition($"""
                 UPDATE {schema}.[XCOUTD]
@@ -608,15 +532,6 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
                 after[0].PdaId != row.PdaId || after[0].BoxNumber != row.BoxNumber ||
                 after[0].Tick != row.Tick + 1 || !after[0].Compatible(label.ItemCode,label.LotNumber,label.StockUnit))
                 throw new CountWriteException(503,"UPDATE_POSTCHECK_FAILED","更新后核验失败，已拒绝事务，请管理员核查。");
-            await db.ExecuteAsync(new CommandDefinition($"""
-                INSERT INTO {schema}.[StockCountOperationReceipt]
-                    (CountNumber,RequestId,Operation,PayloadHash,DetailId,BoxNumber,LocationCode,StockUnit,
-                     OldQtyStu,OldQtyPcu,SavedQtyStu,SavedQtyPcu,AuditUser)
-                VALUES (@Count,@RequestId,N'Update',@Fingerprint,@DetailId,@BoxNumber,@LocationCode,@StockUnit,
-                     @QuantityStu,@QuantityPcu,@Qty,@Qty,@Audit);
-                """,new { Count=countNumber,RequestId=requestId,Fingerprint=fingerprint,row.DetailId,row.BoxNumber,
-                    row.LocationCode,row.StockUnit,row.QuantityStu,row.QuantityPcu,Qty=qty,Audit=options.AuditUser },
-                tx,cancellationToken:ct));
             await tx.CommitAsync(ct);
             return new SaveCountItemResult(environment.Name,countNumber,row.BoxNumber,row.DetailId,qty,qty,
                 row.StockUnit,requestId,"Committed",false) { Operation="Update", LocationCode=row.LocationCode };
@@ -624,14 +539,14 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
         catch (CountWriteException error)
         {
             if (!await SafeRollbackAsync(tx))
-                throw new CountWriteException(503,"SUBMISSION_OUTCOME_UNKNOWN","回滚未确认，请查询原请求 UUID。",error);
+                throw new CountWriteException(503,"SUBMISSION_OUTCOME_UNKNOWN","回滚未确认，请保留原请求并核对当前数量。",error);
             throw;
         }
         catch (Exception error)
         {
             await SafeRollbackAsync(tx);
             // Even a failed commit/connection may have committed; keep original request.
-            throw new CountWriteException(503,"SUBMISSION_OUTCOME_UNKNOWN","更新结果待确认，请查询原请求 UUID。",error);
+            throw new CountWriteException(503,"SUBMISSION_OUTCOME_UNKNOWN","更新结果待确认，请保留原请求并重试原版本；版本变化时重新扫码核对当前数量。",error);
         }
     }
 

@@ -90,6 +90,8 @@ public sealed class HistoryPagingTests
         var first = HistoryReadQuery.Page(env,false);
         var next = HistoryReadQuery.Page(env,true);
         Assert.Contains("[XTEST].[XCOUTD]",first);
+        Assert.DoesNotContain("StockCountOperationReceipt", first);
+        Assert.DoesNotContain("StockCountOperationReceipt", next);
         Assert.Contains("TOP (@Take)",first);
         Assert.Contains("D.ROWID<=CONVERT(numeric(38,0),@UpperRowId)",first);
         Assert.DoesNotContain("@BeforeRowId",first);

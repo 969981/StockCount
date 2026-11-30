@@ -63,6 +63,28 @@ public sealed class EnvironmentWritePermissionsTests
     }
 
     [Fact]
+    public void QuantityCorrectionDefaultsOnForApprovedWritableEnvironments()
+    {
+        var settings = new CountWriteOptions(true, true, "PDA", true, true);
+        Assert.True(settings.IsCorrectionEnabled(Test));
+        Assert.True(settings.IsCorrectionEnabled(Production));
+        Assert.False(new CountWriteOptions(true, true, "PDA", false, true).IsCorrectionEnabled(Test));
+        Assert.False(new CountWriteOptions(true, false, "PDA", true, true).IsCorrectionEnabled(Production));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void ExplicitQuantityCorrectionDisableIsIndependent(bool test, bool production)
+    {
+        var settings = new CountWriteOptions(true, true, "PDA", true, true,
+            TestQuantityUpdatesReviewed: test, ProductionQuantityUpdatesReviewed: production);
+        Assert.Equal(test, settings.IsCorrectionEnabled(Test));
+        Assert.Equal(production, settings.IsCorrectionEnabled(Production));
+    }
+
+    [Fact]
     public void UntrustedSchemaCannotBeInterpolatedIntoInsert()
     {
         Assert.Equal("[COB]", EnvironmentSelector.TablePrefix(Production));
