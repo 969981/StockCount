@@ -21,7 +21,7 @@ tags: [StockCount, PDA, SQL, transaction]
 - 更新事务 Serializable；获取同原新增路径的帐套+canonical PID 应用锁；重新核验单头、库位、标签、全表唯一记录、ROWID、精确单号/库位/箱码、物料/批次/单位/系数、原版本。只有一行命中才更新 QTYSTU_0、QTYPCU_0、UPDDATTIM_0、UPDUSR_0、经审核的 UPDTICK_0+1。读取更新后行复验数量、版本及保留字段。不改 ROWID、AUUID、PALNUM、LOC、创建信息，不改标签/库存/表头。
 - 操作流水 StockCountOperationReceipt 与更新在同一 SQL Server 事务，主键为 (CountNumber,RequestId)，保存操作类型、更新请求指纹、旧/新数量、ROWID、位置、审计用户及 UTC 记录时间。更新重放先查不可变回执，指纹不同拒绝。部署流水后新增也在同事务记录回执。对已有 StockCount 明细，首次更新前若无回执则归档当时原数量及原生 UUID；这是更新前快照，不证明历史外部修改前的首次提交数量。原 AUUID 永远不改。非 StockCount 旧 UUID 不冒充请求标识。
 - GET /submissions/{requestId}?countNumber=... 在同一个 Serializable 事务中优先流水、再回退原生 UUID；新增和更新均返回 operation、locationCode。PDA SecureStorage 保留原快照/数量/UUID；网络未知阻止覆盖，恢复查询核对帐套、单号、箱号、库位、操作、数量和更新 ROWID。已确认版本冲突需重新扫描，绝不静默用最新版本重试。
-- 更新独立开关：StockCount:Write:TestQuantityUpdatesReviewed / StockCount:Write:ProductionQuantityUpdatesReviewed 默认 false，原新增开关/结构审核/审计用户同时有效才可更新。独立批准项不由 Avalonia 自动新增授权继承。未部署流水表时拒绝更新。旧版数据库未启用更新时仍可新增。启用后不可删除流水、撤销其 SELECT 权限或回退旧后端；应备份并保留所有回执。SQL 账号须能看到表元数据。尚未执行真实 SQL。
+- 更新独立开关：StockCount:Write:TestQuantityUpdatesReviewed / StockCount:Write:ProductionQuantityUpdatesReviewed 自 2026-11-30 默认 true；可按帐套显式设 false。原写入开关、结构审核和审计用户仍须有效。启用的帐套未部署流水表时，新增与更新均暂停，提交结果查询也拒绝，避免回执丢失。升级前必须独立核验并部署辅助表；从未启用更新的旧数据库可暂时显式设 false 保持仅新增。启用后不可删除流水、撤销其 SELECT 权限或回退旧后端；应备份并保留所有回执。SQL 账号须能看到表元数据。尚未执行真实 SQL。
 
 ## PDA（PDA-UPDATE-06～09）
 
@@ -31,8 +31,8 @@ tags: [StockCount, PDA, SQL, transaction]
 
 1. 仅在隔离 XTEST，用 DBA 核验物理字段、索引、触发器、X3 原生 UPDTICK_0 是否允许 +1、审计字段与业务副作用、单位约束、权限及备份。
 2. 人工审核并执行 sql/migrations/002_stockcount_quantity_update_receipts_XTEST.sql（只建 XTEST 辅助表，不修改 ERP 表）；不执行旧001脚本。审批后单独授予 SELECT/INSERT 辅助表及 XCOUTD 指定字段 UPDATE 权限。不得授予回执 UPDATE/DELETE。
-3. 新 API/PDA 同时部署。管理员通过 API 进程配置设置 StockCount__Write__TestQuantityUpdatesReviewed=true（Windows PowerShell 当前进程环境变量，启动管理器/服务前设置；必须确认实际 API 子进程继承配置）。默认 false；未增加桌面配置界面。COB 独立审核及迁移，不自动启用。
+3. 新 API/PDA 同时部署。两个数量更新配置默认 true，无需手工开启；已有显式 false 仍生效。必要时在 API 进程配置 StockCount__Write__TestQuantityUpdatesReviewed=false 或 StockCount__Write__ProductionQuantityUpdatesReviewed=false（仅适用于从未启用更新的旧帐套，需确保 API 子进程继承配置）。未增加桌面配置界面。COB 必须独立审核和部署流水表，未完成不得开放写入。
 4. XTEST 用合成箱码验证新增100、同库位改120、原 ROWID/AUUID/LOC/PALNUM 不变、两数量列120、总行数不变；不同库位/单号/多条、单位异常均拒绝。两台设备持相同旧版本仅一台成功；旧 UUID 查询仍返回原回执；更新 UUID 重放及后来再次更新后回放仍返回原更新结果；异载荷冲突；断网/进程死亡按原 UUID 查询或重试；禁用及缺流水拒绝。验证触发器、事务回滚及 DBA 审计。
-5. 真机验证更新按钮、空输入、冲突卡片、音量/震动/2秒、键盘、长库位及窄屏、已盘分页刷新。CI 单测/编译不是 XTEST 实库或真机验收。未批准 COB 不开放更新。
+5. 真机验证更新按钮、空输入、冲突卡片、音量/震动/2秒、键盘、长库位及窄屏、已盘分页刷新。CI 单测/编译不是 XTEST 实库或真机验收。未完成 COB 审核及流水部署不开放写入。
 
 关联：[[docs/API_CONTRACT]]、[[docs/database/BUSINESS_SQL_REFERENCE]]、[[docs/pda/00-PDA扫码知识地图]]。
