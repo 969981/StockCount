@@ -11,7 +11,13 @@ namespace StockCount.Core;
 /// </summary>
 public static class ApiEndpointPolicy
 {
-    public const string DefaultEndpoint = "http://192.168.1.1:5080";
+    public const string DefaultEndpoint = "http://192.168.12.87:5080";
+    public const string DefaultPdaEnvironment = "Production";
+
+    public static (string BaseUrl, string Environment) ResolvePdaConfiguration(
+        string? savedUrl, string? savedEnvironment) =>
+        (string.IsNullOrWhiteSpace(savedUrl) ? DefaultEndpoint : savedUrl.TrimEnd('/'),
+            savedEnvironment ?? DefaultPdaEnvironment);
 
     public static bool TryNormalize(string? input, out string normalized)
     {
