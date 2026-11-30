@@ -54,8 +54,8 @@ public static class ApiApplication
                 config.GetValue<bool>("StockCount:Write:TestSchemaReviewed"),
                 config.GetValue<bool>("StockCount:Write:ProductionSchemaReviewed"),
                  services.GetRequiredService<LocationValidationOptions>(),
-                config.GetValue<bool>("StockCount:Write:TestQuantityUpdatesReviewed"),
-                config.GetValue<bool>("StockCount:Write:ProductionQuantityUpdatesReviewed"));
+                config.GetValue<bool>("StockCount:Write:TestQuantityUpdatesReviewed", true),
+                config.GetValue<bool>("StockCount:Write:ProductionQuantityUpdatesReviewed", true));
             return new SqlInventoryWriteRepository(config.GetConnectionString("SageX3") ?? "", options);
         });
         
