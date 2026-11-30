@@ -40,7 +40,13 @@ jobs:
             fi
             if [ -n "$(git ls-remote --heads origin "$ref")" ]; then failed=1; fi
           done <<'BRANCHES'
-          feature/pda-count-quantity-update 85c4aaf6d76c775b277e26c0de2421a309fdcc98
+          feat/default-enable-quantity-correction 855d7cf71ca9b0837ae732aea63c9dfe39fcdf0a
+          feat/pda-default-production-endpoint 8ae5020c489b6d1d292029073a460e39f4f36e49
+          feature/pda-compact-layout-audio-gain 4c088e21f73a8f08ac83ed909b2248d738a584b0
+          feature/pda-history-keyset 45308d0f5d4f872c9aedf39da742a0a9c1ede8ef
+          feature/pda-history-visibility fb06367990daeca7e4de316c6990466eaedf8cbe
+          feature/pda-prebuilt-audio 597a29cc6cf65d146acf875733683fd40654dd1f
+          fix/pda-business-feedback-toast c728807bf0f024e78d7bb38374b65b182c3927d7
           BRANCHES
           git ls-remote --heads origin
           exit "$failed"
