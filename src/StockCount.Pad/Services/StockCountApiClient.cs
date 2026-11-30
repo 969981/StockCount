@@ -234,7 +234,7 @@ public sealed class StockCountApiClient : ICountScanGateway
         HttpResponseMessage response;
         try { response=await SendAsync(request,ct).ConfigureAwait(false); }
         catch(ScanApiException error) when (error.Code is
-            "BOX_ALREADY_RECORDED" or "UPDATE_LEDGER_MISSING" or "PRODUCTION_WRITE_DISABLED" or
+            "BOX_ALREADY_RECORDED" or "PRODUCTION_WRITE_DISABLED" or
             "ERP_WRITE_UNAVAILABLE" or "SCHEMA_NOT_APPROVED" or
             "COUNT_QUANTITY_INVALID" or "COUNT_NOT_WRITABLE" or
             "UNIT_MAPPING_UNSUPPORTED" or "LOCATION_INVALID" or
@@ -264,7 +264,7 @@ public sealed class StockCountApiClient : ICountScanGateway
         request.Headers.TryAddWithoutValidation("Idempotency-Key",requestId.ToString("D"));
         HttpResponseMessage response;
         try { response=await SendAsync(request,ct).ConfigureAwait(false); }
-        catch (ScanApiException error) when (error.Code is "UPDATE_DISABLED" or "UPDATE_LEDGER_MISSING" or
+        catch (ScanApiException error) when (error.Code is "UPDATE_DISABLED" or
             "UPDATE_REQUEST_INVALID" or "UPDATE_VERSION_CONFLICT" or "UPDATE_RECORD_CONFLICT" or
             "UPDATE_POSTCHECK_FAILED" or "AUDIT_USER_NOT_CONFIGURED" or "COUNT_NOT_FOUND" or
             "LOCATION_INVALID" or "LOCATION_NOT_FOUND" or "LOCATION_AMBIGUOUS" or "LOCATION_OUTSIDE_WAREHOUSE" or
