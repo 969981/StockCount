@@ -8,9 +8,29 @@ public sealed class ApiEndpointPolicyTests
     [Fact]
     public void DefaultPdaEndpointIsPrivateHttpOnBusinessPort()
     {
-        Assert.Equal("http://192.168.1.1:5080", ApiEndpointPolicy.DefaultEndpoint);
+        Assert.Equal("http://192.168.12.87:5080", ApiEndpointPolicy.DefaultEndpoint);
         Assert.True(ApiEndpointPolicy.TryNormalize(ApiEndpointPolicy.DefaultEndpoint, out var endpoint));
         Assert.Equal(ApiEndpointPolicy.DefaultEndpoint, endpoint);
+    }
+
+    [Fact]
+    public void FreshPdaUsesProductionCob()
+    {
+        var settings = ApiEndpointPolicy.ResolvePdaConfiguration(null, null);
+        Assert.Equal(ApiEndpointPolicy.DefaultEndpoint, settings.BaseUrl);
+        Assert.Equal("Production", settings.Environment);
+        Assert.True(EnvironmentSelector.TryResolve(settings.Environment, out var environment));
+        Assert.Equal("COB", environment.Schema);
+    }
+
+    [Theory]
+    [InlineData("Test")]
+    [InlineData("Production")]
+    public void ExistingPdaSettingsRemainUnchanged(string environment)
+    {
+        var settings = ApiEndpointPolicy.ResolvePdaConfiguration("http://10.0.0.2:5080/", environment);
+        Assert.Equal("http://10.0.0.2:5080", settings.BaseUrl);
+        Assert.Equal(environment, settings.Environment);
     }
 
     [Theory]

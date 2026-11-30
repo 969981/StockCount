@@ -62,9 +62,9 @@ adb install -r ".\StockCount-PDA.apk"
 
 | 设置项 | 默认/说明 |
 | --- | --- |
-| 服务端 API 地址 | 首次未配置；填现场 Windows LAN IP:5080 或完整 URL，不填 SQL Server 地址 |
+| 服务端 API 地址 | 首次默认 `http://192.168.12.87:5080`；可修改，不填 SQL Server 地址 |
 | 旧版服务密钥 | 可选；可信免密模式留空 |
-| 帐套 | 测试 Test/XTEST；正式 Production/COB 切换需确认 |
+| 帐套 | 默认正式 Production/COB；可切换测试 Test/XTEST，切回正式需确认 |
 | 广播 Action | com.service.scanner.data |
 | Extra 字段 | ScanCode |
 | 声音、震动、成功/失败反馈 | 开 |
@@ -100,8 +100,8 @@ adb install -r ".\StockCount-PDA.apk"
 
 | 本地键 | 默认/存储 |
 | --- | --- |
-| StockCountApiUrl | 空，Preferences |
-| StockCountEnvironment | Test，Preferences |
+| StockCountApiUrl | `http://192.168.12.87:5080`（未保存时），Preferences |
+| StockCountEnvironment | Production（未保存时），Preferences |
 | StockCountDeviceKey | 旧版密钥，SecureStorage |
 | StockCount.Scanner.BroadcastAction | com.service.scanner.data |
 | StockCount.Scanner.BarcodeExtra | ScanCode |

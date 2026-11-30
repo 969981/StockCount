@@ -27,9 +27,10 @@ public sealed class StockCountApiClient : ICountScanGateway
 
     private static Endpoint ReadEndpoint()
     {
-        var saved = Preferences.Default.Get("StockCountApiUrl", "");
-        return new Endpoint(string.IsNullOrWhiteSpace(saved) ? ApiEndpointPolicy.DefaultEndpoint : saved.TrimEnd('/'),
-            Preferences.Default.Get("StockCountEnvironment", "Test"));
+        var configured = ApiEndpointPolicy.ResolvePdaConfiguration(
+            Preferences.Default.Get("StockCountApiUrl", ""),
+            Preferences.Default.Get("StockCountEnvironment", ApiEndpointPolicy.DefaultPdaEnvironment));
+        return new Endpoint(configured.BaseUrl, configured.Environment);
     }
     public string EnvironmentName => Volatile.Read(ref _endpoint).Environment;
     public string BaseUrl => Volatile.Read(ref _endpoint).BaseUrl;
@@ -91,7 +92,7 @@ public sealed class StockCountApiClient : ICountScanGateway
         }
         finally { _configurationGate.Release(); }
         if (string.IsNullOrEmpty(endpoint.BaseUrl))
-            throw new InvalidOperationException("请先在设置页填写后端 API 地址（例如 http://192.168.1.100:5080）。");
+            throw new InvalidOperationException("请先在设置页填写后端 API 地址（例如 http://192.168.12.87:5080）。");
         var request = new HttpRequestMessage(method,endpoint.BaseUrl+path) { Content=content };
         request.Headers.TryAddWithoutValidation("X-StockCount-Environment",endpoint.Environment);
         if (!string.IsNullOrWhiteSpace(key))
