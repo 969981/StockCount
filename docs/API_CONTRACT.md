@@ -229,3 +229,5 @@ POST /labels/resolve 可选 locationCode，返回 decision.mode / existing / mes
 
 
 2026-11-30：TestQuantityUpdatesReviewed / ProductionQuantityUpdatesReviewed 默认 true，显式 false 仍有效；现有帐套写入授权及结构审核不变。不依赖任何额外数据库表。跨单/跨库位仍拒绝更新。
+
+2026-12-01：UPDATE_POSTCHECK_FAILED（503）表示更新后核验失败且回滚已确认；后台日志记录不匹配字段与计数诊断，客户端错误契约保持不变。XCOUTD_UPDTICK 原生触发器负责计数，不由应用递增。详见 [[docs/database/schema/XCOUTD]]。

@@ -16,6 +16,24 @@ public sealed class CorrectionPolicyTests
     public void ClassifiesWithoutCrossCountUpdate(int n,bool count,bool loc,bool compatible,bool enabled,string mode) =>
         Assert.Equal(mode,CorrectionPolicy.Classify(n,count,loc,compatible,enabled));
 
+    [Theory]
+    [InlineData(0,1)]
+    [InlineData(1,2)]
+    [InlineData(999999998,999999999)]
+    [InlineData(999999999,1)]
+    public void NativeTriggerOwnsTickAndWraps(int before,int expected) =>
+        Assert.Equal(expected,CorrectionPolicy.NextNativeTick(before));
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1000000000)]
+    [InlineData(int.MaxValue)]
+    public void InvalidNativeTickIsRejected(int tick)
+    {
+        Assert.False(CorrectionPolicy.ValidNativeTick(tick));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CorrectionPolicy.NextNativeTick(tick));
+    }
+
     [Fact]
     public void SnapshotBindsExactCountLocationAndBox()
     {

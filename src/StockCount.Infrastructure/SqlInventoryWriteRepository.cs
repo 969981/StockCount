@@ -395,7 +395,7 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
             string.Equals(LotNumber,lot,StringComparison.Ordinal) &&
             string.Equals(StockUnit,unit,StringComparison.Ordinal) &&
             CountWritePolicy.IsValidStockUnit(unit) && UnitFactor == 1m &&
-            QuantityStu == QuantityPcu && QuantityStu >= 0 && Tick >= 0 && Tick < int.MaxValue;
+            QuantityStu == QuantityPcu && QuantityStu >= 0 && CorrectionPolicy.ValidNativeTick(Tick);
 
         public string Version => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
@@ -512,11 +512,10 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
             if (row.Version != request.ExpectedVersion)
                 throw new CountWriteException(409,"UPDATE_VERSION_CONFLICT","原记录版本已变化（可能是本次或其他设备更新），请重新扫码核对当前数量；本次请求不会再次写入。");
 
-            // Explicitly approved X3 tick increment. Original ROWID/AUUID, location, pallet and creation fields untouched.
+            // X3 XCOUTD_UPDTICK owns the native counter (COB and XTEST). Never increment it here.
             var updated = await db.ExecuteAsync(new CommandDefinition($"""
                 UPDATE {schema}.[XCOUTD]
-                SET QTYSTU_0=@Qty,QTYPCU_0=@Qty,UPDDATTIM_0=GETDATE(),UPDUSR_0=@Audit,
-                    UPDTICK_0=UPDTICK_0+1
+                SET QTYSTU_0=@Qty,QTYPCU_0=@Qty,UPDDATTIM_0=GETDATE(),UPDUSR_0=@Audit
                 WHERE ROWID=CONVERT(numeric(38,0),@DetailId) AND CUNNUM_0=@Count
                     AND BOXNUM_0=@BoxNumber AND LOC_0=@LocationCode AND UPDTICK_0=@Tick
                     AND QTYSTU_0=@QuantityStu AND QTYPCU_0=@QuantityPcu AND PCUSTUCOE_0=1;
@@ -524,14 +523,40 @@ public sealed class SqlInventoryWriteRepository(string connectionString, CountWr
                     row.Tick,row.QuantityStu,row.QuantityPcu },tx,cancellationToken:ct));
             if (updated != 1) throw new CountWriteException(409,"UPDATE_VERSION_CONFLICT","原明细已变化，请重新扫码。");
             var after = await FindBoxRowsAsync(db,tx,schema,label.BoxNumber,ct);
-            if (after.Length != 1 || after[0].DetailId != row.DetailId || after[0].QuantityStu != qty ||
-                after[0].QuantityPcu != qty || after[0].NativeUuid != row.NativeUuid ||
-                after[0].CountNumber != row.CountNumber || after[0].LocationCode != row.LocationCode ||
-                after[0].PalletNumber != row.PalletNumber || after[0].CreatedAt != row.CreatedAt ||
-                after[0].CreatedBy != row.CreatedBy || after[0].EccMajor != row.EccMajor ||
-                after[0].PdaId != row.PdaId || after[0].BoxNumber != row.BoxNumber ||
-                after[0].Tick != row.Tick + 1 || !after[0].Compatible(label.ItemCode,label.LotNumber,label.StockUnit))
-                throw new CountWriteException(503,"UPDATE_POSTCHECK_FAILED","更新后核验失败，已拒绝事务，请管理员核查。");
+            var mismatches = new List<string>();
+            if (after.Length != 1)
+                mismatches.Add($"BOXNUM_0 match count: expected 1, actual {after.Length}");
+            else
+            {
+                var actual = after[0];
+                void Check(bool condition, string field)
+                {
+                    if (!condition) mismatches.Add(field);
+                }
+                Check(actual.DetailId == row.DetailId, "ROWID");
+                Check(actual.QuantityStu == qty, "QTYSTU_0");
+                Check(actual.QuantityPcu == qty, "QTYPCU_0");
+                Check(actual.NativeUuid == row.NativeUuid, "AUUID_0");
+                Check(actual.CountNumber == row.CountNumber, "CUNNUM_0");
+                Check(actual.LocationCode == row.LocationCode, "LOC_0");
+                Check(actual.PalletNumber == row.PalletNumber, "PALNUM_0");
+                Check(actual.CreatedAt == row.CreatedAt, "CREDATTIM_0");
+                Check(actual.CreatedBy == row.CreatedBy, "CREUSR_0");
+                Check(actual.EccMajor == row.EccMajor, "ECCVALMAJ_0");
+                Check(actual.PdaId == row.PdaId, "PDAID_0");
+                Check(actual.BoxNumber == row.BoxNumber, "BOXNUM_0");
+                Check(actual.ItemCode == label.ItemCode, "ITMREF_0");
+                Check(actual.LotNumber == label.LotNumber, "LOT_0");
+                Check(actual.StockUnit == label.StockUnit, "PCU_0");
+                Check(actual.UnitFactor == 1m, "PCUSTUCOE_0");
+                var expectedTick = CorrectionPolicy.NextNativeTick(row.Tick);
+                Check(actual.Tick == expectedTick,
+                    $"UPDTICK_0: before {row.Tick}, expected {expectedTick}, actual {actual.Tick}");
+                Check(actual.Compatible(label.ItemCode,label.LotNumber,label.StockUnit), "record compatibility");
+            }
+            if (mismatches.Count != 0)
+                throw new CountWriteException(503,"UPDATE_POSTCHECK_FAILED","更新后核验失败，已拒绝事务，请管理员核查。",
+                    new InvalidOperationException("Postcheck mismatch: " + string.Join("; ",mismatches)));
             await tx.CommitAsync(ct);
             return new SaveCountItemResult(environment.Name,countNumber,row.BoxNumber,row.DetailId,qty,qty,
                 row.StockUnit,requestId,"Committed",false) { Operation="Update", LocationCode=row.LocationCode };

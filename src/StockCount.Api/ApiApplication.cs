@@ -421,7 +421,11 @@ public static class ApiApplication
             }
             catch (CountWriteException error)
             {
-                logger.LogWarning("Count correction rejected: {Code}, {Environment}, {RequestId}",error.Code,environment.Name,requestId);
+                if (error.Code == "UPDATE_POSTCHECK_FAILED")
+                    logger.LogWarning(error,"Count correction postcheck rejected (rolled back): {Code}, {Environment}, {RequestId}, {Mismatch}",
+                        error.Code,environment.Name,requestId,error.InnerException?.Message);
+                else
+                    logger.LogWarning("Count correction rejected: {Code}, {Environment}, {RequestId}",error.Code,environment.Name,requestId);
                 return Error(error.StatusCode,error.Code,error.Message,environment.Name);
             }
             catch (Exception error)

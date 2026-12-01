@@ -135,3 +135,24 @@ ORDER BY Z.CODZONE_0, Z.NOLIB_0, M.LANNUM_0, M.LAN_0;
 - Obsidian 主页：[[00-StockCount-知识库主页|知识库主页]] · [Markdown](../../../00-StockCount-%E7%9F%A5%E8%AF%86%E5%BA%93%E4%B8%BB%E9%A1%B5.md)
 - 全部文档：[[docs/00-文档导航|文档目录]] · [Markdown](../../00-%E6%96%87%E6%A1%A3%E5%AF%BC%E8%88%AA.md)
 - 数据流：[[docs/DATABASE_MAPPING|字段映射]] · [Markdown](../../DATABASE_MAPPING.md) · [[docs/API_CONTRACT|API 契约]] · [Markdown](../../API_CONTRACT.md)
+
+## 2026-12-01 · XCOUTD_UPDTICK 原生触发器现场核验
+
+证据：用户现场查询 sys.triggers / sys.sql_modules，COB、XTEST 两帐套触发器名称均为 XCOUTD_UPDTICK，is_disabled=0、AFTER UPDATE；定义仅帐套名不同。以下是脱敏、参数化示意（非部署脚本）：
+
+```sql
+-- {schema} = COB 或 XTEST；禁止执行 CREATE / ALTER 触发器
+UPDATE {schema}.XCOUTD
+SET UPDTICK_0 = CASE UPDTICK_0 WHEN 999999999 THEN 1 ELSE UPDTICK_0 + 1 END
+WHERE EXISTS (
+    SELECT 'x' FROM inserted AS ins
+    WHERE XCOUTD.CUNNUM_0 = ins.CUNNUM_0
+);
+```
+
+- UPDATE 任意一条明细会触发同盘点单全部明细计数变动，并非只按 ROWID 更新。
+- 新增的原生初始计数逻辑保持不变；业务数量 UPDATE 仅修改 QTYSTU_0、QTYPCU_0、UPDDATTIM_0、UPDUSR_0；不主动改 UPDTICK_0。
+- 计数回绕上限 999999999；后置核验预期原值 +1 或回绕为 1。保留原行身份、数量一致性、事务回滚和版本检查。
+- 现场失败后只读复查确认原数量与原计数未变。递归触发器数据库选项、其他触发器及实库成功更新仍需核验；不修改原生触发器、不新增表。
+- UPDTICK_0 不是独立箱码版本：目前版本指纹仍包含它以保守拒绝并发修改，同单不同箱也可能出现版本冲突。行级版本优化另行评估。
+- 关联 [[docs/database/BUSINESS_SQL_REFERENCE]]、[[docs/pda/PDA 同库位数量更新与库位冲突]]。
