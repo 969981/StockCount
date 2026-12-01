@@ -285,11 +285,10 @@ VALUES
 
 ```sql
 UPDATE {schema}.[XCOUTD]
-SET QTYSTU_0=@Qty,QTYPCU_0=@Qty,UPDDATTIM_0=GETDATE(),UPDUSR_0=@Audit,
-    UPDTICK_0=UPDTICK_0+1
+SET QTYSTU_0=@Qty,QTYPCU_0=@Qty,UPDDATTIM_0=GETDATE(),UPDUSR_0=@Audit
 WHERE ROWID=CONVERT(numeric(38,0),@DetailId) AND CUNNUM_0=@Count
   AND BOXNUM_0=@BoxNumber AND LOC_0=@LocationCode AND UPDTICK_0=@Tick
   AND QTYSTU_0=@QuantityStu AND QTYPCU_0=@QuantityPcu AND PCUSTUCOE_0=1;
 ```
 
-同事务核验修改行及不可变字段，不新增辅助表；新增恢复仍按原生 AUUID 查询当前明细，更新断网按旧版本重试或重新扫码核对；UPDTICK_0+1 必须由 DBA 独立确认。旧只读诊断脚本不执行 UPDATE。详见 [[docs/pda/PDA 同库位数量更新与库位冲突]]。
+同事务核验修改行及不可变字段，不新增辅助表；新增恢复仍按原生 AUUID 查询当前明细，更新断网按旧版本重试或重新扫码核对；2026-12-01 两帐套现场确认 UPDTICK_0 由原生触发器维护，StockCount 禁止主动递增；后置核验按原值 +1（999999999→1），失败回滚并记录字段名。参见 [[docs/database/schema/XCOUTD]]。旧只读诊断脚本不执行 UPDATE。详见 [[docs/pda/PDA 同库位数量更新与库位冲突]]。

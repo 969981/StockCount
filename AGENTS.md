@@ -96,3 +96,7 @@ up: "[[docs/development/00-研发规范地图]]"
 - Obsidian 主页：[[00-StockCount-知识库主页|知识库主页]] · [Markdown](00-StockCount-%E7%9F%A5%E8%AF%86%E5%BA%93%E4%B8%BB%E9%A1%B5.md)
 - 全部文档：[[docs/00-文档导航|文档目录]] · [Markdown](docs/00-%E6%96%87%E6%A1%A3%E5%AF%BC%E8%88%AA.md)
 - AI 阅读链：[[requirements|需求规范]] · [Markdown](requirements.md) · [[architecture|系统架构]] · [Markdown](architecture.md) · [[docs/DECISIONS|设计决策]] · [Markdown](docs/DECISIONS.md)
+
+## 2026-12-01 原生计数硬性规则
+
+XCOUTD_UPDTICK 已在 COB/XTEST 现场核验启用：按 CUNNUM_0 递增、999999999→1。数量 UPDATE 不得设置 UPDTICK_0，不得修改/禁用原生触发器或新增辅助表；保留后置核验、事务及版本保护，失败日志仅记录必要诊断字段。见 [[docs/database/schema/XCOUTD]]。
