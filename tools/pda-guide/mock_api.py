@@ -9,16 +9,40 @@ class Handler(BaseHTTPRequestHandler):
     def send(self, status, data):
         raw=json.dumps(data,ensure_ascii=False).encode("utf-8")
         self.send_response(status); self.send_header("Content-Type","application/json"); self.send_header("Content-Length",str(len(raw))); self.end_headers(); self.wfile.write(raw)
+    def read_body(self):
+        # Android HttpClient JsonContent may send HTTP/1.1 chunked requests.
+        if "chunked" in self.headers.get("Transfer-Encoding","").lower():
+            data=bytearray()
+            while True:
+                line=self.rfile.readline(128)
+                size=int(line.split(b";",1)[0].strip(),16)
+                if size==0:
+                    while self.rfile.readline() not in (b"\r\n",b"\n",b""): pass
+                    break
+                if len(data)+size>65536: raise ValueError("Demo request too large")
+                data.extend(self.rfile.read(size))
+                if self.rfile.read(2)!=b"\r\n": raise ValueError("Invalid chunk framing")
+            raw=bytes(data)
+        else:
+            size=int(self.headers.get("Content-Length","0"))
+            if not 0<=size<=65536: raise ValueError("Demo request too large")
+            raw=self.rfile.read(size)
+        return json.loads(raw or b"{}")
     def route(self):
         p=urlparse(self.path).path
         if p=="/health": return self.send(200,{"service":"StockCount.Api"})
         if self.headers.get("X-StockCount-Environment")!="Test": return self.send(403,{"code":"DEMO_ONLY","title":"仅供测试演示"})
         env={"environment":"Test"}
-        b=json.loads(self.rfile.read(int(self.headers.get("Content-Length","0"))) or b"{}")
+        try:
+            b=self.read_body()
+            if not isinstance(b,dict): raise ValueError("Expected JSON object")
+        except (ValueError, EOFError):
+            return self.send(400,{"code":"DEMO_INVALID_BODY","title":"演示请求格式无效"})
         if p=="/ready": return self.send(200,{"database":"Reachable"})
         if p=="/api/v1/inventory-counts": return self.send(200,dict(env,items=[count],nextCursor=None))
         if p=="/api/v1/inventory-counts/"+count["countNumber"]: return self.send(200,dict(env,count=count))
         if p.endswith("/locations/resolve"):
+            if not isinstance(b.get("rawCode"),str): return self.send(400,{"code":"LOCATION_REQUEST_INVALID","title":"缺少库位扫码内容"})
             loc=b["rawCode"].removeprefix("LC.")
             if loc not in ("A-01-01","A-01-02"): return self.send(404,{"code":"LOCATION_NOT_FOUND"})
             return self.send(200,dict(env,locationCode=loc,siteCode="DEMO",warehouseCode="WH01",isValid=True,message=None))
