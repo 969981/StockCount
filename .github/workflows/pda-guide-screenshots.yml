@@ -1,0 +1,59 @@
+name: PDA operator guide - emulator screenshots
+on:
+  push:
+    branches: [docs/pda-operator-guide]
+    paths:
+      - '.github/workflows/pda-guide-screenshots.yml'
+      - 'tools/pda-guide/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare demo build only
+        run: |
+          mkdir -p pda-guide-output/screenshots
+          python - <<'PY'
+          from pathlib import Path
+          def replace(p,a,b):
+              p=Path(p); t=p.read_text(); assert t.count(a)==1,(p,a); p.write_text(t.replace(a,b))
+          replace("src/StockCount.Core/ApiEndpointPolicy.cs","http://192.168.12.87:5080","http://10.0.2.2:5080")
+          replace("src/StockCount.Core/ApiEndpointPolicy.cs",'DefaultPdaEnvironment = "Production"','DefaultPdaEnvironment = "Test"')
+          replace("src/StockCount.Core/SuccessToastPolicy.cs","DefaultDurationMs = 2000","DefaultDurationMs = 5000")
+          replace("src/StockCount.Pad/StockCount.Pad.csproj","<ApplicationId>com.dreamer.stockcount.pad</ApplicationId>","<ApplicationId>com.dreamer.stockcount.pad.demo</ApplicationId>")
+          PY
+          dotnet workload install maui-android
+          dotnet build src/StockCount.Pad/StockCount.Pad.csproj -f net10.0-android -c Debug -p:RuntimeIdentifier=android-x64 -p:EmbedAssembliesIntoApk=true -p:AndroidPackageFormat=apk
+      - name: Run actual app on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tools/pda-guide/run-demo.sh
+      - name: Upload actual screen captures and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDA-operator-guide-screenshots
+          path: pda-guide-output/
+          if-no-files-found: warn
+          retention-days: 30
